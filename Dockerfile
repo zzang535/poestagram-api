@@ -7,7 +7,7 @@ RUN apt-get update && apt-get install -y \
     libmariadb-dev \
     default-libmysqlclient-dev \
     build-essential \
-    libgl1-mesa-glx \  
+    libgl1 \
     ffmpeg \           
     && apt-get clean
 
