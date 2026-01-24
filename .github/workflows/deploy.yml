@@ -1,40 +1,113 @@
-name: Deploy to Raspberry Pi via Password
+name: Build and Deploy
 
 on:
   push:
     branches:
       - main
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
-  deploy:
+  build:
     runs-on: ubuntu-latest
 
     steps:
-    - name: Print environment variable
-      run: |
-        echo RPI_PASSWORD: ${{ vars.RPI_PASSWORD }}
+      - name: Checkout code
+        uses: actions/checkout@v4
 
-    - name: Install sshpass
-      run: sudo apt-get update && sudo apt-get install -y sshpass
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
 
-    - name: Deploy with password SSH
-      run: |
-        sshpass -p "${{ vars.RPI_PASSWORD }}" ssh -o StrictHostKeyChecking=no "${{vars.RPI_HOST}}" << 'EOF'
-          cd /home/hwangyoon/Project/poestagram-api
+      - name: Login to Docker Hub
+        uses: docker/login-action@v3
+        with:
+          username: ${{ secrets.DOCKER_USERNAME }}
+          password: ${{ secrets.DOCKER_PASSWORD }}
 
-          echo "[1] Pulling latest code..."
-          git pull origin main
+      - name: Build and push Docker image
+        uses: docker/build-push-action@v5
+        with:
+          context: .
+          push: true
+          tags: ${{ secrets.DOCKER_USERNAME }}/poestagram-api:latest
+          platforms: linux/amd64,linux/arm64
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
 
-          echo "[2] Stopping and removing old container..."
-          docker stop my-fastapi || true
-          docker rm my-fastapi || true
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
 
-          echo "[3] Removing old image..."
-          docker rmi my-fastapi-app || true
+    steps:
+      - name: Deploy to Server via SSH
+        uses: appleboy/ssh-action@v1.0.3
+        env:
+          EMAIL_USER: ${{ secrets.EMAIL_USER }}
+          EMAIL_PASSWORD: ${{ secrets.EMAIL_PASSWORD }}
+          DB_USERNAME: ${{ secrets.DB_USERNAME }}
+          DB_PASSWORD: ${{ secrets.DB_PASSWORD }}
+          DB_DATABASE: ${{ secrets.DB_DATABASE }}
+          DB_HOST: ${{ secrets.DB_HOST }}
+          AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          AWS_REGION: ${{ secrets.AWS_REGION }}
+          AWS_BUCKET_NAME: ${{ secrets.AWS_BUCKET_NAME }}
+          IMAGE_BASE_URL: ${{ secrets.IMAGE_BASE_URL }}
+          STORAGE_BASE_URL: ${{ secrets.STORAGE_BASE_URL }}
+          DOCKER_USERNAME: ${{ secrets.DOCKER_USERNAME }}
+          DOCKER_PASSWORD: ${{ secrets.DOCKER_PASSWORD }}
+        with:
+          host: ${{ secrets.SSH_HOST }}
+          username: ${{ secrets.SSH_USERNAME }}
+          key: ${{ secrets.SSH_PRIVATE_KEY }}
+          envs: EMAIL_USER,EMAIL_PASSWORD,DB_USERNAME,DB_PASSWORD,DB_DATABASE,DB_HOST,AWS_ACCESS_KEY_ID,AWS_SECRET_ACCESS_KEY,AWS_REGION,AWS_BUCKET_NAME,IMAGE_BASE_URL,STORAGE_BASE_URL,DOCKER_USERNAME,DOCKER_PASSWORD
+          script: |
+            # PATH 환경변수 설정 (Docker 명령어 경로 추가)
+            export PATH="/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin:$PATH"
+            
+            # Docker Hub 로그인
+            echo "$DOCKER_PASSWORD" | docker login -u "$DOCKER_USERNAME" --password-stdin
+            
+            # 최신 이미지 pull
+            docker pull ${DOCKER_USERNAME}/poestagram-api:latest
+            
+            # 기존 컨테이너 중지 및 제거
+            docker stop poestagram-api || true
+            docker rm poestagram-api || true
 
-          echo "[4] Building new image..."
-          docker build -t my-fastapi-app .
+            # 환경변수 파일 생성
+            cat > /tmp/poestagram.env <<EOF
+            EMAIL_USER=${EMAIL_USER}
+            EMAIL_PASSWORD=${EMAIL_PASSWORD}
+            DB_USERNAME=${DB_USERNAME}
+            DB_PASSWORD=${DB_PASSWORD}
+            DB_DATABASE=${DB_DATABASE}
+            DB_HOST=${DB_HOST}
+            AWS_ACCESS_KEY_ID=${AWS_ACCESS_KEY_ID}
+            AWS_SECRET_ACCESS_KEY=${AWS_SECRET_ACCESS_KEY}
+            AWS_REGION=${AWS_REGION}
+            AWS_BUCKET_NAME=${AWS_BUCKET_NAME}
+            IMAGE_BASE_URL=${IMAGE_BASE_URL}
+            STORAGE_BASE_URL=${STORAGE_BASE_URL}
+            EOF
 
-          echo "[5] Starting new container..."
-          docker run -d --name my-fastapi --link my-mysql:mysql -p 8000:8000 my-fastapi-app
-        EOF
+            # 새 컨테이너 시작 (Docker Hub 이미지 사용)
+            docker run -d \
+              --name poestagram-api \
+              --restart unless-stopped \
+              -p 8000:8000 \
+              --env-file /tmp/poestagram.env \
+              ${DOCKER_USERNAME}/poestagram-api:latest
+
+            # 환경변수 파일 삭제 (보안)
+            rm /tmp/poestagram.env
+
+            # 사용하지 않는 이미지 정리
+            docker image prune -f
+            
+            # Docker 로그아웃
+            docker logout
+
+            echo "🚀 poestagram-api 배포 완료!"
