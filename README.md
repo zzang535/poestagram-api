@@ -97,7 +97,7 @@ uvicorn main:app --reload   # http://localhost:8000/docs
 Backend for [Poestagram](https://github.com/zzang535/poestagram), a community for Path of Exile players. It provides sign-up, feeds, likes, comments and image/video upload as a REST API.
 
 - **Period**: March 2025 – January 2026
-- **Role**: Solo. API design, database design, media processing and deployment
+- **Role**: Personal project. API design, database design, media processing and deployment
 - **Repositories**: Backend (this repo) · Frontend [poestagram](https://github.com/zzang535/poestagram)
 
 ### Key Features
@@ -168,7 +168,7 @@ uvicorn main:app --reload   # http://localhost:8000/docs
 Path of Exile 플레이어 커뮤니티 [Poestagram](https://github.com/zzang535/poestagram)의 백엔드입니다. 회원가입 · 피드 · 좋아요 · 댓글 · 이미지/영상 업로드를 REST API로 제공합니다.
 
 - **기간**: 2025년 3월 ~ 2026년 1월
-- **역할**: 1인 개발. API 설계 · DB 설계 · 미디어 처리 · 배포
+- **역할**: 개인 프로젝트. API 설계 · DB 설계 · 미디어 처리 · 배포
 - **저장소**: 백엔드(이 저장소) · 프런트엔드 [poestagram](https://github.com/zzang535/poestagram)
 
 ### 주요 기능
